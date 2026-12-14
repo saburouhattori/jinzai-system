@@ -84,7 +84,9 @@ function onOpen() {
     .addItem('3. 支払い管理シートへ同期（Funtoco）', 'runSyncPaymentManagement')
     .addItem('4. COE infoシートへ同期（Funtoco）', 'runSyncCoeInfoSheet')
     .addSeparator()
-    .addItem('5. 【一時作業用】内定・入国・入職日の一括登録', 'showSidebarTempDateMigration')
+    .addItem('5. 案件単価・備考の設定', 'showSidebarJobPrice')
+    .addSeparator()
+    .addItem('6. 【一時作業用】内定・入国・入職日の一括登録', 'showSidebarTempDateMigration')
     .addToUi();
 }
 
@@ -118,6 +120,16 @@ function showSidebarAddInfo()   { showMainSidebar('ADDINFO',    'COE申請情報
 function showSidebarEntryDate() { showMainSidebar('ENTRY_DATE', '入国日・入職日の一括登録'); }
 
 function showSidebarCompany()   { showMainSidebar('COMPANY',    '事業者の新規登録'); }
+function showSidebarJobPrice()  {
+  try {
+    const extSS = SpreadsheetApp.openById(EXTERNAL_SS_ID_FUNTOCO);
+    extSS.getName();
+  } catch (e) {
+    SpreadsheetApp.getUi().alert('アクセス制限：この機能は管理者専用です。\n（外部管理シートへのアクセス権限がありません）');
+    return;
+  }
+  showMainSidebar('JOB_PRICE', '案件単価・備考の設定');
+}
 function showSidebarTempDateMigration() { showMainSidebar('TEMP_MIGRATE', '【一時作業用】内定日・入国日・入職日の一括登録'); }
 
 /**

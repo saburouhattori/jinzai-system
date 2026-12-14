@@ -2,6 +2,47 @@
 // 案件データの操作（登録・更新・削除・詳細取得）
 // =========================================
 
+/**
+ * 「面接結果詳細」テキストから採用者（青太字）とそれ以外（黒標準）を色分けした RichTextValue を生成する共通ヘルパー関数
+ */
+function buildResultDetailsRichText_(detailsText) {
+  const cleanText = String(detailsText || "").replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const builder = SpreadsheetApp.newRichTextValue().setText(cleanText);
+  if (cleanText.length === 0) return builder.build();
+
+  const styleBlack = SpreadsheetApp.newTextStyle().setForegroundColor('#000000').setBold(false).build();
+  const styleBlue = SpreadsheetApp.newTextStyle().setForegroundColor('#1a73e8').setBold(true).build();
+
+  builder.setTextStyle(0, cleanText.length, styleBlack);
+
+  const lines = cleanText.split('\n');
+  let currentPos = 0;
+  lines.forEach(line => {
+    if (line.length > 0 && line.includes('（採用）')) {
+      builder.setTextStyle(currentPos, currentPos + line.length, styleBlue);
+    }
+    currentPos += line.length + 1;
+  });
+
+  return builder.build();
+}
+
+/**
+ * 指定セルに「面接結果詳細」のリッチテキスト色分けを適用する共通ヘルパー関数
+ * ※ セル全体のベース文字色（青太字の残留など）を先に黒標準へリセットしてから RichTextValue を書き込みます。
+ */
+function setJobResultDetailsRichText_(range, detailsText) {
+  if (!range) return;
+  const cleanText = String(detailsText || "").replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!cleanText.trim()) {
+    range.clearContent();
+    range.setFontColor('#000000').setFontWeight('normal');
+    return;
+  }
+  range.setFontColor('#000000').setFontWeight('normal');
+  range.setRichTextValue(buildResultDetailsRichText_(cleanText));
+}
+
 function addJob(formData) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -192,8 +233,25 @@ function updateJob(formData) {
     for (let header in mapping) {
       if (colMap[header]) currentRowData[colMap[header] - 1] = mapping[header];
     }
-    
-    sheet.getRange(row, 1, 1, safeMaxCol).setValues([currentRowData]);
+
+    // 「内定日」「面接結果詳細」列はスキップして分割書き込みし、リッチテキスト色分けや既存データの破壊を防止
+    const skipIndices = [];
+    if (colMap['内定日']) skipIndices.push(colMap['内定日'] - 1);
+    if (colMap['面接結果詳細']) skipIndices.push(colMap['面接結果詳細'] - 1);
+    skipIndices.sort((a, b) => a - b);
+
+    let startCol = 0;
+    skipIndices.forEach(skipIdx => {
+      if (skipIdx > startCol) {
+        const length = skipIdx - startCol;
+        sheet.getRange(row, startCol + 1, 1, length).setValues([currentRowData.slice(startCol, skipIdx)]);
+      }
+      startCol = skipIdx + 1;
+    });
+    if (startCol < safeMaxCol) {
+      const length = safeMaxCol - startCol;
+      sheet.getRange(row, startCol + 1, 1, length).setValues([currentRowData.slice(startCol)]);
+    }
 
     try {
       if (colMap['面接日']) sheet.getRange(row, colMap['面接日']).setNumberFormat('yyyy"年"m"月"d"日"');
@@ -298,20 +356,7 @@ function updateJobCandidateName(adminId, newName) {
         if (isDetailChanged) {
           const newDetails = newDLines.join('\n');
           const range = sheet.getRange(i + 1, detailsCol + 1);
-          const richText = SpreadsheetApp.newRichTextValue().setText(newDetails);
-          const styleBlack = SpreadsheetApp.newTextStyle().setForegroundColor('#000000').setBold(false).build();
-          const styleBlue = SpreadsheetApp.newTextStyle().setForegroundColor('#1a73e8').setBold(true).build();
-          
-          if (newDetails.length > 0) richText.setTextStyle(0, newDetails.length, styleBlack);
-
-          let currentPos = 0;
-          newDLines.forEach(line => {
-            if (line.includes('（採用）')) {
-              richText.setTextStyle(currentPos, currentPos + line.length, styleBlue);
-            }
-            currentPos += line.length + 1;
-          });
-          range.setRichTextValue(richText.build());
+          setJobResultDetailsRichText_(range, newDetails);
         }
       }
     }

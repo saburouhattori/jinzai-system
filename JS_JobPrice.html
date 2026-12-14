@@ -1,0 +1,324 @@
+<script>
+// =========================================================
+// 管理者専用：案件単価・備考の設定 (JOB_PRICE) (JS_JobPrice.html)
+// =========================================================
+
+let jobPriceListCache = [];
+let currentJobPriceHasPayRows = false;
+
+document.addEventListener('DOMContentLoaded', function() {
+  if (typeof MODE !== 'undefined' && MODE === 'JOB_PRICE') {
+    loadJobPriceList();
+  }
+});
+
+function sanitizeJobPriceDigits_(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/[０-９]/g, function(s) { return String.fromCharCode(s.charCodeAt(0) - 0xFEE0); })
+    .replace(/[^0-9]/g, '');
+}
+
+function formatYenPreview_(digitsStr) {
+  if (!digitsStr) return '';
+  const n = Number(digitsStr);
+  return isNaN(n) ? '' : '表示確認: ' + n.toLocaleString('ja-JP') + ' 円';
+}
+
+function loadJobPriceList(selectedJobId = '') {
+  google.script.run
+    .withSuccessHandler(function(list) {
+      jobPriceListCache = Array.isArray(list) ? list : [];
+      renderJobPriceDropdown(selectedJobId);
+      const idInput = document.getElementById('jobPrice_job_id');
+      if (idInput && idInput.value.trim() !== '') {
+        checkJobPriceIdInput(idInput);
+      }
+    })
+    .withFailureHandler(function(err) {
+      const sel = document.getElementById('jobPrice_job_select');
+      if (sel) sel.innerHTML = `<option value="">読み込み失敗: ${err.message}</option>`;
+      showModal(err.message);
+    })
+    .getJobPriceList();
+}
+
+function renderJobPriceDropdown(selectedJobId = '') {
+  const sel = document.getElementById('jobPrice_job_select');
+  if (!sel) return;
+  const filterEl = document.getElementById('jobPrice_filterMissing');
+  const onlyMissing = filterEl ? filterEl.checked : false;
+
+  const filtered = jobPriceListCache.filter(item => !onlyMissing || item.needsPrice);
+
+  let html = `<option value="">-- 案件を選択してください（該当 ${filtered.length} 件 / 全 ${jobPriceListCache.length} 件） --</option>`;
+  filtered.forEach(item => {
+    const isSel = (item.jobId === selectedJobId) ? 'selected' : '';
+    const safeLabel = String(item.label || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    html += `<option value="${item.jobId}" ${isSel}>${safeLabel}</option>`;
+  });
+  sel.innerHTML = html;
+}
+
+function checkJobPriceIdInput(inputEl) {
+  const hintEl = document.getElementById('jobPriceIdHint');
+  if (!hintEl || !inputEl) return;
+  const raw = inputEl.value.trim();
+  if (!raw) {
+    hintEl.innerText = '';
+    return;
+  }
+  const formatted = formatJobId(toHalfWidthNumber(raw)).replace(/\s/g, '').toUpperCase();
+  if (jobPriceListCache.length === 0) {
+    hintEl.innerText = '案件一覧を読み込み中...';
+    hintEl.style.color = '#888';
+    return;
+  }
+  const found = jobPriceListCache.find(item => item.jobId === formatted);
+  if (found) {
+    hintEl.innerText = `${found.company} （${found.status || '未設定'}） ${found.badge}`;
+    hintEl.style.color = '#137333';
+  } else {
+    hintEl.innerText = '未登録の案件IDです';
+    hintEl.style.color = '#d93025';
+  }
+}
+
+function onSelectJobPriceDropdown(jobId) {
+  if (!jobId) return;
+  const idEl = document.getElementById('jobPrice_job_id');
+  if (idEl) {
+    idEl.value = jobId;
+    checkJobPriceIdInput(idEl);
+  }
+  fetchJobPriceDetail();
+}
+
+function onBasePriceInput(inputEl) {
+  if (!inputEl) return;
+  const clean = sanitizeJobPriceDigits_(inputEl.value);
+  if (inputEl.value !== clean) inputEl.value = clean;
+  const prevEl = document.getElementById('jp_base_amount_preview');
+  if (prevEl) prevEl.innerText = formatYenPreview_(clean);
+
+  // 支払い管理側の全候補者がまだ空欄の場合は連動入力しやすくする
+  if (currentJobPriceHasPayRows) {
+    const candInputs = document.querySelectorAll('.jp-cand-amount');
+    const allEmpty = Array.from(candInputs).every(el => el.getAttribute('data-touched') !== 'true');
+    if (allEmpty) {
+      candInputs.forEach(el => {
+        el.value = clean;
+        updateCandPricePreview(el);
+      });
+    }
+  }
+}
+
+function onBaseNoteInput(inputEl) {
+  if (!inputEl || !currentJobPriceHasPayRows) return;
+  const candNotes = document.querySelectorAll('.jp-cand-note');
+  const allUntouched = Array.from(candNotes).every(el => el.getAttribute('data-touched') !== 'true');
+  if (allUntouched) {
+    candNotes.forEach(el => {
+      el.value = inputEl.value;
+    });
+  }
+}
+
+function updateCandPricePreview(inputEl) {
+  if (!inputEl) return;
+  const clean = sanitizeJobPriceDigits_(inputEl.value);
+  if (inputEl.value !== clean) inputEl.value = clean;
+  const row = inputEl.closest('.jp-cand-row');
+  if (!row) return;
+  const prev = row.querySelector('.jp-cand-preview');
+  if (prev) {
+    const n = Number(clean);
+    prev.innerText = (clean && !isNaN(n)) ? `${n.toLocaleString('ja-JP')} 円` : '';
+  }
+}
+
+function applyBasePriceToCandidates() {
+  const baseAmtEl = document.getElementById('jp_base_amount');
+  const baseNoteEl = document.getElementById('jp_base_note');
+  const amtVal = baseAmtEl ? sanitizeJobPriceDigits_(baseAmtEl.value) : '';
+  const noteVal = baseNoteEl ? baseNoteEl.value : '';
+
+  document.querySelectorAll('.jp-cand-amount').forEach(el => {
+    el.value = amtVal;
+    el.setAttribute('data-touched', 'true');
+    updateCandPricePreview(el);
+  });
+  document.querySelectorAll('.jp-cand-note').forEach(el => {
+    el.value = noteVal;
+    el.setAttribute('data-touched', 'true');
+  });
+}
+
+function escapeHtmlAttr_(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function fetchJobPriceDetail() {
+  const idEl = document.getElementById('jobPrice_job_id');
+  if (!idEl) return;
+  const rawId = idEl.value.trim();
+  if (!rawId) {
+    showModal('案件をリストから選択するか、案件IDを入力してください。');
+    return;
+  }
+  const jobId = formatJobId(toHalfWidthNumber(rawId)).replace(/\s/g, '').toUpperCase();
+  idEl.value = jobId;
+  checkJobPriceIdInput(idEl);
+
+  showModal('案件単価データを読み込み中...', true);
+
+  google.script.run
+    .withSuccessHandler(function(data) {
+      closeModal();
+      const editArea = document.getElementById('jobPrice_edit_area');
+      const candArea = document.getElementById('jobPrice_cand_area');
+      const applyBtn = document.getElementById('jp_apply_all_btn');
+      if (!editArea || !candArea) return;
+
+      editArea.style.display = 'block';
+
+      document.getElementById('jp_ref_jobId').innerText = data.jobId || '-';
+      document.getElementById('jp_ref_company').innerText = data.company || '-';
+      document.getElementById('jp_ref_skill').innerText = data.skill || '-';
+      document.getElementById('jp_ref_status').innerText = data.status || '-';
+      const iDate = data.interviewDate || '未定';
+      const oDate = data.offerDate ? ` / 内定: ${data.offerDate}` : '';
+      document.getElementById('jp_ref_dates').innerText = `面接: ${iDate}${oDate}`;
+
+      const baseAmtEl = document.getElementById('jp_base_amount');
+      const baseNoteEl = document.getElementById('jp_base_note');
+      const basePrevEl = document.getElementById('jp_base_amount_preview');
+      if (baseAmtEl) baseAmtEl.value = data.baseAmount || '';
+      if (baseNoteEl) baseNoteEl.value = data.baseNote || '';
+      if (basePrevEl) basePrevEl.innerText = formatYenPreview_(data.baseAmount || '');
+
+      const payRows = Array.isArray(data.paymentRows) ? data.paymentRows : [];
+      currentJobPriceHasPayRows = payRows.length > 0;
+
+      if (payRows.length > 0) {
+        if (applyBtn) applyBtn.style.display = 'inline-block';
+        let html = '';
+        payRows.forEach(r => {
+          // 支払い管理側が未入力で基本金額がある場合は初期値としてセット（未タッチ扱い）
+          const hasExistingAmt = r.amount !== '';
+          const hasExistingNote = r.note !== '';
+          const initAmt = hasExistingAmt ? r.amount : (data.baseAmount || '');
+          const initNote = hasExistingNote ? r.note : (data.baseNote || '');
+          const amtTouched = hasExistingAmt ? 'true' : 'false';
+          const noteTouched = hasExistingNote ? 'true' : 'false';
+          const initPreview = initAmt && !isNaN(Number(initAmt)) ? `${Number(initAmt).toLocaleString('ja-JP')} 円` : '';
+
+          const compBadge = (data.multiCompany && r.company)
+            ? `<span style="font-size:11px; color:#555; background:#e8eaed; padding:2px 6px; border-radius:4px; margin-left:6px;">${escapeHtmlAttr_(r.company)}</span>`
+            : '';
+          const stBadge = r.payStatus
+            ? `<span style="font-size:11px; color:#174ea6; background:#e8f0fe; padding:2px 6px; border-radius:4px; margin-left:6px;">${escapeHtmlAttr_(r.payStatus)}</span>`
+            : '';
+
+          html += `
+            <div class="jp-cand-row" data-cid="${escapeHtmlAttr_(r.candidateId)}" style="background:#fff; border:1px solid #ddd; border-radius:4px; padding:10px; margin-bottom:8px;">
+              <div style="font-weight:bold; color:#333; margin-bottom:6px; display:flex; align-items:center; flex-wrap:wrap;">
+                <span>${escapeHtmlAttr_(r.candidateId)} (${escapeHtmlAttr_(r.name)})</span>
+                ${compBadge}
+                ${stBadge}
+              </div>
+              <div style="display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap;">
+                <div style="width:170px; flex-shrink:0;">
+                  <label style="font-size:11px; color:#555; margin-bottom:2px;">金額（円）</label>
+                  <input type="text" class="jp-cand-amount" inputmode="numeric" data-touched="${amtTouched}" value="${escapeHtmlAttr_(initAmt)}" placeholder="例: 150000" oninput="this.setAttribute('data-touched','true'); updateCandPricePreview(this);" style="padding:6px; font-weight:bold;">
+                  <div class="jp-cand-preview" style="font-size:11px; color:#137333; margin-top:2px; min-height:13px;">${initPreview}</div>
+                </div>
+                <div style="flex:1; min-width:200px;">
+                  <label style="font-size:11px; color:#555; margin-bottom:2px;">備考</label>
+                  <input type="text" class="jp-cand-note" data-touched="${noteTouched}" value="${escapeHtmlAttr_(initNote)}" placeholder="備考メモ（任意）" oninput="this.setAttribute('data-touched','true');" style="padding:6px;">
+                </div>
+              </div>
+            </div>
+          `;
+        });
+        candArea.innerHTML = html;
+      } else {
+        if (applyBtn) applyBtn.style.display = 'none';
+        const unSynced = Array.isArray(data.unSyncedHiredList) ? data.unSyncedHiredList : [];
+        if (unSynced.length > 0) {
+          const namesHtml = unSynced.map(u => `・${escapeHtmlAttr_(u.candidateId)} ${escapeHtmlAttr_(u.name)}`).join('<br>');
+          candArea.innerHTML = `
+            <div style="font-size:12px; color:#b06000; background:#fef7e0; border:1px solid #f29900; padding:10px; border-radius:4px; line-height:1.5;">
+              <b>この案件には採用者（${unSynced.length}名）が登録されていますが、まだ『支払い管理』シートへ同期されていません。</b><br>
+              ${namesHtml}<br>
+              <span style="font-size:11px; color:#555;">※上の「基本金額・備考」を保存しておくと、メニュー「3. 支払い管理シートへ同期（Funtoco）」を実行した際に全員へ自動反映されます。</span>
+            </div>
+          `;
+        } else {
+          candArea.innerHTML = `
+            <div style="font-size:12px; color:#555; line-height:1.6;">
+              現在まだ採用者確定前（ステータス：<b>${escapeHtmlAttr_(data.status || '未設定')}</b>）の案件です。<br>
+              上の「基本金額・備考」を保存しておくと、後日面接結果が登録され『支払い管理』へ同期した際に採用者全員へ自動反映されます。
+            </div>
+          `;
+        }
+      }
+    })
+    .withFailureHandler(function(err) {
+      showModal('エラー: ' + err.message);
+    })
+    .getJobPriceDetail(jobId);
+}
+
+function submitJobPrice() {
+  const jobId = document.getElementById('jp_ref_jobId') ? document.getElementById('jp_ref_jobId').innerText.trim() : '';
+  if (!jobId || jobId === '-') {
+    showModal('先に案件を読み込んでください。');
+    return;
+  }
+
+  const baseAmtEl = document.getElementById('jp_base_amount');
+  const baseNoteEl = document.getElementById('jp_base_note');
+  const baseAmount = baseAmtEl ? sanitizeJobPriceDigits_(baseAmtEl.value) : '';
+  const baseNote = baseNoteEl ? baseNoteEl.value.normalize('NFC').trim() : '';
+
+  const paymentRows = [];
+  document.querySelectorAll('.jp-cand-row').forEach(row => {
+    const cid = row.getAttribute('data-cid');
+    const amtInput = row.querySelector('.jp-cand-amount');
+    const noteInput = row.querySelector('.jp-cand-note');
+    paymentRows.push({
+      candidateId: cid,
+      amount: amtInput ? sanitizeJobPriceDigits_(amtInput.value) : '',
+      note: noteInput ? noteInput.value.normalize('NFC').trim() : ''
+    });
+  });
+
+  const btn = document.getElementById('jobPriceSaveBtn');
+  if (btn) btn.disabled = true;
+
+  showModal('金額・備考を保存中...', true);
+
+  google.script.run
+    .withSuccessHandler(function(msg) {
+      if (btn) btn.disabled = false;
+      showModal(msg, false, true);
+      loadJobPriceList(jobId);
+    })
+    .withFailureHandler(function(err) {
+      if (btn) btn.disabled = false;
+      showModal('保存エラー: ' + err.message);
+    })
+    .saveJobPriceData({
+      jobId: jobId,
+      baseAmount: baseAmount,
+      baseNote: baseNote,
+      paymentRows: paymentRows
+    });
+}
+</script>

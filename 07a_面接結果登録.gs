@@ -154,23 +154,7 @@ function registerHire(jobId, hiredData, offerDateStr) {
 
     if (colMap['面接結果詳細']) {
       const range = sheet.getRange(targetJobRow, colMap['面接結果詳細']);
-      const richText = SpreadsheetApp.newRichTextValue().setText(resultDetailsText);
-      const styleBlack = SpreadsheetApp.newTextStyle().setForegroundColor('#000000').setBold(false).build();
-      const styleBlue = SpreadsheetApp.newTextStyle().setForegroundColor('#1a73e8').setBold(true).build();
-      
-      if (resultDetailsText.length > 0) {
-        richText.setTextStyle(0, resultDetailsText.length, styleBlack);
-      }
-
-      const lines = resultDetailsText.split('\n');
-      let currentPos = 0;
-      lines.forEach(line => {
-        if (line.includes('（採用）')) {
-          richText.setTextStyle(currentPos, currentPos + line.length, styleBlue);
-        }
-        currentPos += line.length + 1;
-      });
-      range.setRichTextValue(richText.build());
+      setJobResultDetailsRichText_(range, resultDetailsText);
     }
 
     if (colMap['ステータス']) sheet.getRange(targetJobRow, colMap['ステータス']).setValue(hiredData.length > 0 ? '入国準備' : '終了');

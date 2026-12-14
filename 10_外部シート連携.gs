@@ -3,6 +3,7 @@
 // =========================================
 
 const EXTERNAL_SS_ID_FUNTOCO = "1Yo6Oz3iK6OlWjzl7BVUWeElO4__mPjJST3Jaaiys9yw";
+const EXTERNAL_SHEET_JOB_PRICE = "案件単価";
 
 function syncToPaymentManagement() {
   try {
@@ -340,6 +341,42 @@ function syncToPaymentManagement() {
           }
         }
       });
+
+      // 事前に「案件単価」シートへ設定された基本金額・備考がある場合、新規採用者行へ自動セット（「採用者なし」は除外）
+      const jobPriceMap = (typeof readJobPriceMap_ === 'function') ? readJobPriceMap_(targetSS) : new Map();
+      if (jobPriceMap.size > 0) {
+        let hasPresetAmount = false;
+        let hasPresetNote = false;
+        const amountVals = [];
+        const noteVals = [];
+
+        newRowsToAppend.forEach(rec => {
+          const jKey = String(rec.jobID || "").trim().toUpperCase();
+          const isHiredCand = rec.candidateID && rec.candidateID !== "採用者なし";
+          const pInfo = isHiredCand ? jobPriceMap.get(jKey) : null;
+
+          if (pInfo && pInfo.amount !== "") {
+            amountVals.push([Number(pInfo.amount)]);
+            hasPresetAmount = true;
+          } else {
+            amountVals.push([""]);
+          }
+
+          if (pInfo && pInfo.note !== "") {
+            noteVals.push([pInfo.note]);
+            hasPresetNote = true;
+          } else {
+            noteVals.push([""]);
+          }
+        });
+
+        if (hasPresetAmount && targetMap['金額']) {
+          targetSheet.getRange(footerRowIndex, targetMap['金額'], newRowsToAppend.length, 1).setValues(amountVals);
+        }
+        if (hasPresetNote && targetMap['備考']) {
+          targetSheet.getRange(footerRowIndex, targetMap['備考'], newRowsToAppend.length, 1).setValues(noteVals);
+        }
+      }
     }
 
     SpreadsheetApp.flush();

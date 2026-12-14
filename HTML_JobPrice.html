@@ -1,0 +1,98 @@
+<div id="form-job-price" style="display: <?= mode === 'JOB_PRICE' ? 'block' : 'none' ?>;">
+  <div class="section-title" style="border-left-color: #137333; margin-top: 5px;">
+    案件単価・備考の設定（管理者専用）
+  </div>
+  <p style="font-size: 11px; color: #555; margin-top: -4px; margin-bottom: 12px;">
+    ※入力された金額・備考は『人材事業_総合シート』内には一切保存されず、外部シート『海外ミャンマー管理リスト』側でのみ安全に管理されます。
+  </p>
+
+  <!-- 案件選択エリア -->
+  <div class="field" style="background: #f1f8f4; padding: 12px; border-radius: 6px; border: 1px solid #34a853; margin-bottom: 15px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+      <label style="margin: 0; color: #137333;">① 案件リストから選択（新しい案件順）</label>
+      <label style="font-weight: normal; font-size: 12px; color: #333; margin: 0; cursor: pointer;">
+        <input type="checkbox" id="jobPrice_filterMissing" onchange="renderJobPriceDropdown()" checked style="width: auto; margin-right: 4px;">金額未設定・未反映の案件のみ表示
+      </label>
+    </div>
+    <select id="jobPrice_job_select" onchange="onSelectJobPriceDropdown(this.value)" style="font-size: 13px; padding: 8px; background: #fff;">
+      <option value="">-- 案件一覧を読み込み中... --</option>
+    </select>
+
+    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed #81c995;">
+      <label style="font-size: 12px; color: #555;">または 案件IDを直接入力して検索</label>
+      <div style="display: flex; gap: 10px;">
+        <input type="text" id="jobPrice_job_id" placeholder="例: 270 または JOB-0270" oninput="checkJobPriceIdInput(this)" onblur="applyJobFormat(this); checkJobPriceIdInput(this);" style="flex: 2; background: #fff;">
+        <button type="button" class="btn-secondary" style="flex: 1; margin-top: 0; padding: 8px;" onclick="fetchJobPriceDetail()">案件を読み込む</button>
+      </div>
+      <div id="jobPriceIdHint" style="font-size: 11px; color: #137333; margin-top: 4px; min-height: 14px;"></div>
+    </div>
+  </div>
+
+  <!-- 編集エリア（案件読込後に表示） -->
+  <div id="jobPrice_edit_area" style="display: none;">
+    <!-- 案件概要バー -->
+    <div style="background: #f8f9fa; border: 1px solid #dadce0; border-left: 4px solid #1a73e8; border-radius: 6px; padding: 10px 14px; margin-bottom: 15px;">
+      <div style="display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px;">
+        <div>
+          <span style="color: #5f6368; font-size: 11px; display: block;">案件ID</span>
+          <strong id="jp_ref_jobId" style="color: #1a73e8; font-size: 13px;">-</strong>
+        </div>
+        <div style="flex: 1; min-width: 160px;">
+          <span style="color: #5f6368; font-size: 11px; display: block;">事業者名</span>
+          <strong id="jp_ref_company" style="color: #333; font-size: 13px;">-</strong>
+        </div>
+        <div>
+          <span style="color: #5f6368; font-size: 11px; display: block;">技能分野</span>
+          <strong id="jp_ref_skill" style="color: #333;">-</strong>
+        </div>
+        <div>
+          <span style="color: #5f6368; font-size: 11px; display: block;">案件ステータス</span>
+          <strong id="jp_ref_status" style="color: #333;">-</strong>
+        </div>
+        <div>
+          <span style="color: #5f6368; font-size: 11px; display: block;">面接日 / 内定日</span>
+          <strong id="jp_ref_dates" style="color: #333;">-</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- 基本金額・備考入力欄 -->
+    <div style="background: #e8f0fe; padding: 12px; border-radius: 6px; margin-bottom: 15px; border: 1px solid #1a73e8;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
+        <div style="font-weight: bold; font-size: 12px; color: #1a73e8;">
+          ▼ 案件の基本金額・備考（面接前からの事前登録に対応）
+        </div>
+        <button type="button" id="jp_apply_all_btn" class="btn-secondary" onclick="applyBasePriceToCandidates()" style="display: none; width: auto; margin: 0; padding: 4px 10px; font-size: 11px; background: #1a73e8;">
+          下の採用者全員へこの金額・備考を反映
+        </button>
+      </div>
+      <div class="form-row" style="margin-bottom: 0;">
+        <div class="field">
+          <label style="font-size: 12px;">基本金額（1名あたり・半角数字）</label>
+          <div class="unit-input">
+            <input type="text" id="jp_base_amount" inputmode="numeric" placeholder="例: 150000" oninput="onBasePriceInput(this)" style="background: #fff; font-weight: bold;">
+            <span class="unit-label">円</span>
+          </div>
+          <div id="jp_base_amount_preview" style="font-size: 11px; color: #137333; margin-top: 3px; min-height: 14px; font-weight: bold;"></div>
+        </div>
+        <div class="field flex-2">
+          <label style="font-size: 12px;">備考（『支払い管理』備考欄用メモ）</label>
+          <input type="text" id="jp_base_note" placeholder="例: ビザ手数料のみ 等（任意）" oninput="onBaseNoteInput(this)" style="background: #fff;">
+        </div>
+      </div>
+    </div>
+
+    <!-- 『支払い管理』採用者別の金額・備考エリア -->
+    <div class="field">
+      <label>『支払い管理』シートの採用者別 金額・備考</label>
+      <div id="jobPrice_cand_area" style="padding: 10px; border: 1px solid #ced4da; border-radius: 4px; background: #f8f9fa;">
+      </div>
+    </div>
+
+    <div style="text-align: center; margin-top: 20px;">
+      <button type="button" class="btn-primary" id="jobPriceSaveBtn" style="background: #137333; width: 240px; font-size: 15px;" onclick="submitJobPrice()">
+        金額・備考を保存する
+      </button>
+    </div>
+  </div>
+</div>

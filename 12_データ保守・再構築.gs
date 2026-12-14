@@ -234,3 +234,50 @@ function rebuildMasterFromJobSheet() {
       `・ステータス／採用事業者／内定日／各種リストの同期完了`
   );
 }
+
+/**
+ * 「案件管理」シートの全行の「面接結果詳細」列をスキャンし、
+ * 「（採用）」の行のみ青太字・それ以外の行を黒標準のリッチテキストへ一括修復する保守用関数
+ */
+function repairAllJobResultDetailsColors() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const jobSheet = ss.getSheetByName("案件管理");
+  if (!jobSheet) throw new Error("「案件管理」シートが見つかりません。");
+
+  const jCol = getMasterColumnMap(jobSheet);
+  const detailsCol = jCol["面接結果詳細"];
+  if (!detailsCol) throw new Error("「案件管理」シートに「面接結果詳細」列が見つかりません。");
+
+  const lastRow = jobSheet.getLastRow();
+  if (lastRow < 2) {
+    SpreadsheetApp.getUi().alert("「案件管理」シートにデータがありません。");
+    return;
+  }
+
+  const numRows = lastRow - 1;
+  const targetRange = jobSheet.getRange(2, detailsCol, numRows, 1);
+  const values = targetRange.getValues();
+
+  // 先に列全体のベース文字書式（青太字の残留）を黒・標準へ一括リセット
+  targetRange.setFontColor("#000000").setFontWeight("normal");
+
+  const richTextMatrix = [];
+  let repairedCount = 0;
+
+  for (let i = 0; i < numRows; i++) {
+    const rawText = String(values[i][0] || "");
+    if (rawText.trim() !== "") {
+      richTextMatrix.push([buildResultDetailsRichText_(rawText)]);
+      repairedCount++;
+    } else {
+      richTextMatrix.push([SpreadsheetApp.newRichTextValue().setText("").build()]);
+    }
+  }
+
+  targetRange.setRichTextValues(richTextMatrix);
+  SpreadsheetApp.flush();
+
+  SpreadsheetApp.getUi().alert(
+    `「案件管理」シートの「面接結果詳細」列の色分け一括修復が完了しました。\n（対象：${repairedCount} 件）`
+  );
+}
